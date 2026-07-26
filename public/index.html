@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MarkItDown — Convert files to Markdown</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f5f5f5;
+      color: #1a1a1a;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 48px 16px;
+    }
+
+    header { text-align: center; margin-bottom: 40px; }
+    header h1 { font-size: 2rem; font-weight: 700; letter-spacing: -0.5px; }
+    header p { margin-top: 8px; color: #555; font-size: 1rem; }
+
+    .card {
+      background: #fff;
+      border-radius: 12px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+      padding: 32px;
+      width: 100%;
+      max-width: 640px;
+    }
+
+    #drop-zone {
+      border: 2px dashed #d0d0d0;
+      border-radius: 8px;
+      padding: 40px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    #drop-zone.hover { border-color: #4f46e5; background: #f5f3ff; }
+    #drop-zone input { display: none; }
+    #drop-zone .icon { font-size: 2.5rem; margin-bottom: 12px; }
+    #drop-zone p { color: #555; font-size: 0.95rem; }
+    #drop-zone strong { color: #4f46e5; }
+    #file-name { margin-top: 10px; font-size: 0.875rem; color: #333; font-weight: 500; }
+
+    .supported {
+      margin-top: 12px;
+      font-size: 0.8rem;
+      color: #999;
+    }
+
+    button {
+      margin-top: 20px;
+      width: 100%;
+      padding: 12px;
+      background: #4f46e5;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+    button:hover:not(:disabled) { background: #4338ca; }
+    button:disabled { background: #a5b4fc; cursor: not-allowed; }
+
+    #status { margin-top: 14px; font-size: 0.875rem; color: #555; text-align: center; min-height: 20px; }
+    #status.error { color: #dc2626; }
+
+    #output-section { margin-top: 28px; display: none; }
+    #output-section h2 { font-size: 1rem; font-weight: 600; margin-bottom: 10px; }
+
+    .output-actions { display: flex; gap: 8px; margin-bottom: 10px; }
+    .output-actions button {
+      margin-top: 0;
+      width: auto;
+      padding: 8px 16px;
+      font-size: 0.875rem;
+      background: #f3f4f6;
+      color: #1a1a1a;
+      border: 1px solid #e5e7eb;
+      border-radius: 6px;
+    }
+    .output-actions button:hover { background: #e5e7eb; }
+
+    #markdown-preview {
+      background: #f9fafb;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      padding: 16px;
+      font-family: "Menlo", "Consolas", monospace;
+      font-size: 0.8rem;
+      line-height: 1.6;
+      white-space: pre-wrap;
+      word-break: break-word;
+      max-height: 400px;
+      overflow-y: auto;
+      color: #333;
+    }
+
+    footer {
+      margin-top: 40px;
+      font-size: 0.8rem;
+      color: #aaa;
+      text-align: center;
+    }
+    footer a { color: #aaa; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>MarkItDown</h1>
+  <p>Convert PDF, Word, PowerPoint, and more into clean Markdown.</p>
+</header>
+
+<div class="card">
+  <div id="drop-zone">
+    <input type="file" id="file-input" />
+    <div class="icon">📄</div>
+    <p><strong>Click to browse</strong> or drag &amp; drop a file</p>
+    <p id="file-name"></p>
+    <p class="supported">PDF · DOCX · PPTX · XLSX · HTML · TXT · CSV · images</p>
+  </div>
+
+  <button id="convert-btn" disabled>Convert to Markdown</button>
+  <p id="status"></p>
+
+  <div id="output-section">
+    <h2>Result</h2>
+    <div class="output-actions">
+      <button id="download-btn">Download .md</button>
+      <button id="copy-btn">Copy</button>
+    </div>
+    <pre id="markdown-preview"></pre>
+  </div>
+</div>
+
+<footer>
+  Files are processed instantly and never stored. &nbsp;·&nbsp;
+  Powered by <a href="https://github.com/microsoft/markitdown" target="_blank">MarkItDown</a> (MIT)
+</footer>
+
+<script>
+  const dropZone = document.getElementById("drop-zone");
+  const fileInput = document.getElementById("file-input");
+  const fileNameEl = document.getElementById("file-name");
+  const convertBtn = document.getElementById("convert-btn");
+  const statusEl = document.getElementById("status");
+  const outputSection = document.getElementById("output-section");
+  const preview = document.getElementById("markdown-preview");
+  const downloadBtn = document.getElementById("download-btn");
+  const copyBtn = document.getElementById("copy-btn");
+
+  let selectedFile = null;
+  let resultMarkdown = "";
+  let resultFilename = "";
+
+  dropZone.addEventListener("click", () => fileInput.click());
+  dropZone.addEventListener("dragover", e => { e.preventDefault(); dropZone.classList.add("hover"); });
+  dropZone.addEventListener("dragleave", () => dropZone.classList.remove("hover"));
+  dropZone.addEventListener("drop", e => {
+    e.preventDefault();
+    dropZone.classList.remove("hover");
+    const f = e.dataTransfer.files[0];
+    if (f) setFile(f);
+  });
+
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files[0]) setFile(fileInput.files[0]);
+  });
+
+  function setFile(f) {
+    selectedFile = f;
+    fileNameEl.textContent = f.name;
+    convertBtn.disabled = false;
+    statusEl.textContent = "";
+    statusEl.className = "";
+    outputSection.style.display = "none";
+  }
+
+  convertBtn.addEventListener("click", async () => {
+    if (!selectedFile) return;
+
+    convertBtn.disabled = true;
+    statusEl.className = "";
+    statusEl.textContent = "Converting…";
+    outputSection.style.display = "none";
+
+    const form = new FormData();
+    form.append("file", selectedFile);
+
+    try {
+      const res = await fetch("/convert", { method: "POST", body: form });
+      const data = await res.json();
+
+      if (!res.ok || data.error) {
+        statusEl.className = "error";
+        statusEl.textContent = "Error: " + (data.error || "Conversion failed");
+        return;
+      }
+
+      resultMarkdown = data.markdown;
+      resultFilename = data.filename;
+      preview.textContent = resultMarkdown;
+      outputSection.style.display = "block";
+      statusEl.textContent = "Done!";
+    } catch (err) {
+      statusEl.className = "error";
+      statusEl.textContent = "Network error. Please try again.";
+    } finally {
+      convertBtn.disabled = false;
+    }
+  });
+
+  downloadBtn.addEventListener("click", () => {
+    const blob = new Blob([resultMarkdown], { type: "text/markdown" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = resultFilename;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  copyBtn.addEventListener("click", () => {
+    navigator.clipboard.writeText(resultMarkdown).then(() => {
+      copyBtn.textContent = "Copied!";
+      setTimeout(() => copyBtn.textContent = "Copy", 1500);
+    });
+  });
+</script>
+
+</body>
+</html>

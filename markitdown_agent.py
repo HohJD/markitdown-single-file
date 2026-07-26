@@ -29,14 +29,24 @@ def main() -> None:
 
     if source.is_dir():
         files = sorted(source.rglob('*'))
-        targets = [p for p in files if p.is_file()]
+        targets = [
+            p for p in files
+            if p.is_file()
+            and not any(part.startswith('.') for part in p.relative_to(source).parts)
+            and p.suffix.lower() != '.md'
+        ]
     else:
         targets = [source]
 
     for file_path in targets:
         try:
             result = md.convert(str(file_path))
-            out_path = output_dir / f"{file_path.stem}.md"
+            if source.is_dir():
+                rel_path = file_path.relative_to(source).with_suffix('.md')
+            else:
+                rel_path = Path(f"{file_path.stem}.md")
+            out_path = output_dir / rel_path
+            out_path.parent.mkdir(parents=True, exist_ok=True)
             out_path.write_text(result.markdown, encoding='utf-8')
             print(f"Converted: {file_path} -> {out_path}")
         except Exception as exc:
